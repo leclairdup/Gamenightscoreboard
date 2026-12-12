@@ -241,6 +241,7 @@
       <div class="game-opt" data-game="Pool">🎱 Pool</div>
       <div class="game-opt" data-game="Fingerboard">🛹 Fingerboard</div>
       <div class="game-opt" data-game="Darts">🎯 Darts</div>
+      <div class="game-opt" data-game="Boule">🥎 Boule</div>
       <div class="game-opt" data-game="__other">✨ Other</div>
     </div>
     <input type="text" id="otherGame" placeholder="Name the game" style="display:none; margin-top:8px;" maxlength="30">
@@ -281,7 +282,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   realtime: { params: { eventsPerSecond: 5 } }
 });
 
-const GAME_EMOJI = { "Pool":"🎱", "Fingerboard":"🛹", "Darts":"🎯" };
+const GAME_EMOJI = { "Pool":"🎱", "Fingerboard":"🛹", "Darts":"🎯", "Boule":"🥎" };
 function gameEmoji(name){ return GAME_EMOJI[name] || "✨"; }
 
 function escapeHtml(s){
