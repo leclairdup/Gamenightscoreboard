@@ -225,6 +225,12 @@
 <div class="modal-backdrop" id="gameBackdrop">
   <div class="modal">
     <h2>🎮 Log a result</h2>
+    <label>Format</label>
+    <div class="game-grid" id="modeGrid">
+      <div class="game-opt" data-mode="1v1">🙋 1 v 1</div>
+      <div class="game-opt" data-mode="2v2">👥 2 v 2</div>
+    </div>
+
     <label>Which game?</label>
     <div class="game-grid" id="gameGrid">
       <div class="game-opt" data-game="Pool">🎱 Pool</div>
@@ -234,7 +240,7 @@
     </div>
     <input type="text" id="otherGame" placeholder="Name the game" style="display:none; margin-top:8px;" maxlength="30">
 
-    <div class="pick-hint">Tap 4 players — first 2 tapped form Team A (pink), next 2 form Team B (blue).</div>
+    <div class="pick-hint" id="pickHint">Pick a format above to choose players.</div>
     <div class="player-grid" id="playerGrid"></div>
 
     <div class="teams-preview">
@@ -292,9 +298,9 @@ function computeScores(){
   const score = {}, wins = {}, played = {};
   players.forEach(p => { score[p.id]=0; wins[p.id]=0; played[p.id]=0; });
   matches.forEach(m => {
-    const all = [m.team_a_p1, m.team_a_p2, m.team_b_p1, m.team_b_p2];
+    const all = [m.team_a_p1, m.team_a_p2, m.team_b_p1, m.team_b_p2].filter(Boolean);
     all.forEach(id => { if (played[id] !== undefined) played[id]++; });
-    const winners = m.winner_side === "a" ? [m.team_a_p1, m.team_a_p2] : [m.team_b_p1, m.team_b_p2];
+    const winners = (m.winner_side === "a" ? [m.team_a_p1, m.team_a_p2] : [m.team_b_p1, m.team_b_p2]).filter(Boolean);
     winners.forEach(id => { if (score[id] !== undefined){ score[id] += 1; wins[id]++; } });
   });
   return { score, wins, played };
@@ -336,13 +342,15 @@ function renderFeed(){
   const byId = Object.fromEntries(players.map(p=>[p.id,p]));
   const sorted = [...matches].sort((a,b)=> new Date(b.created_at)-new Date(a.created_at)).slice(0,25);
   el.innerHTML = sorted.map(m => {
-    const a1=byId[m.team_a_p1], a2=byId[m.team_a_p2], b1=byId[m.team_b_p1], b2=byId[m.team_b_p2];
-    if (!a1||!a2||!b1||!b2) return "";
-    const winNames = m.winner_side === "a" ? `${a1.name} & ${a2.name}` : `${b1.name} & ${b2.name}`;
+    const a1=byId[m.team_a_p1], a2=m.team_a_p2?byId[m.team_a_p2]:null, b1=byId[m.team_b_p1], b2=m.team_b_p2?byId[m.team_b_p2]:null;
+    if (!a1||!b1||(m.team_a_p2&&!a2)||(m.team_b_p2&&!b2)) return "";
+    const sideA = [a1.name, a2&&a2.name].filter(Boolean).join(" & ");
+    const sideB = [b1.name, b2&&b2.name].filter(Boolean).join(" & ");
+    const winNames = m.winner_side === "a" ? sideA : sideB;
     return `
       <div class="feed-item">
         <div class="feed-emoji">${gameEmoji(m.game_name)}</div>
-        <div class="feed-text">${escapeHtml(a1.name)} &amp; ${escapeHtml(a2.name)} vs ${escapeHtml(b1.name)} &amp; ${escapeHtml(b2.name)} — <b>${escapeHtml(winNames)}</b> won</div>
+        <div class="feed-text">${escapeHtml(sideA)} vs ${escapeHtml(sideB)} — <b>${escapeHtml(winNames)}</b> won</div>
         <div class="feed-time">${timeAgo(m.created_at)}</div>
       </div>`;
   }).join("");
@@ -384,8 +392,11 @@ sb.channel("scoreboard-changes")
       matches.push(payload.new);
       renderAll();
       const byId = Object.fromEntries(players.map(p=>[p.id,p]));
-      const w = payload.new.winner_side === "a" ? [byId[payload.new.team_a_p1], byId[payload.new.team_a_p2]] : [byId[payload.new.team_b_p1], byId[payload.new.team_b_p2]];
-      if (w[0] && w[1]) showToast(`🎉 ${w[0].name} & ${w[1].name} win at ${payload.new.game_name}!`);
+      const w = (payload.new.winner_side === "a"
+        ? [payload.new.team_a_p1, payload.new.team_a_p2]
+        : [payload.new.team_b_p1, payload.new.team_b_p2]
+      ).filter(Boolean).map(id => byId[id]).filter(Boolean);
+      if (w.length) showToast(`🎉 ${w.map(p=>p.name).join(" & ")} win${w.length===1?"s":""} at ${payload.new.game_name}!`);
     } else if (payload.eventType === "DELETE"){
       matches = matches.filter(m => m.id !== payload.old.id);
       renderAll();
@@ -451,18 +462,23 @@ document.getElementById("submitPlayer").onclick = async () => {
 
 // ---------- Log Game modal ----------
 const gameBackdrop = document.getElementById("gameBackdrop");
-let selGame = null, selPlayers = [], selWinner = null;
+let selGame = null, selMode = null, selPlayers = [], selWinner = null;
+
+function neededCount(){ return selMode === "1v1" ? 2 : selMode === "2v2" ? 4 : 0; }
+function halfCount(){ return neededCount() / 2; }
 
 function renderPlayerGrid(){
   const el = document.getElementById("playerGrid");
+  if (!selMode){ el.innerHTML = ""; return; }
   if (!players.length){ el.innerHTML = '<div class="hint">Add players first</div>'; return; }
+  const half = halfCount(), need = neededCount();
   el.innerHTML = players.map(p => {
     const idx = selPlayers.indexOf(p.id);
     let cls = "player-chip";
     let badge = "";
-    if (idx === 0 || idx === 1){ cls += " pick-a"; badge = `<span class="chip-badge">${idx+1}</span>`; }
-    else if (idx === 2 || idx === 3){ cls += " pick-b"; badge = `<span class="chip-badge">${idx+1}</span>`; }
-    else if (selPlayers.length >= 4){ cls += " disabled"; }
+    if (idx > -1 && idx < half){ cls += " pick-a"; badge = `<span class="chip-badge">${idx+1}</span>`; }
+    else if (idx > -1){ cls += " pick-b"; badge = `<span class="chip-badge">${idx+1}</span>`; }
+    else if (selPlayers.length >= need){ cls += " disabled"; }
     return `<div class="${cls}" data-id="${p.id}">${avatarHtml(p)}<span>${escapeHtml(p.name)}</span>${badge}</div>`;
   }).join("");
   [...el.children].forEach(chip => {
@@ -471,7 +487,7 @@ function renderPlayerGrid(){
       const idx = selPlayers.indexOf(id);
       if (idx > -1){
         selPlayers.splice(idx,1);
-      } else if (selPlayers.length < 4){
+      } else if (selPlayers.length < neededCount()){
         selPlayers.push(id);
       }
       selWinner = null;
@@ -485,26 +501,44 @@ function renderPlayerGrid(){
 
 function updateTeamsPreview(){
   const byId = Object.fromEntries(players.map(p=>[p.id,p]));
-  const a = selPlayers.slice(0,2).map(id=>byId[id]?.name).filter(Boolean);
-  const b = selPlayers.slice(2,4).map(id=>byId[id]?.name).filter(Boolean);
+  const half = halfCount();
+  const a = selPlayers.slice(0,half).map(id=>byId[id]?.name).filter(Boolean);
+  const b = selPlayers.slice(half,half*2).map(id=>byId[id]?.name).filter(Boolean);
   document.getElementById("teamANames").textContent = a.length ? a.join(" & ") : "—";
   document.getElementById("teamBNames").textContent = b.length ? b.join(" & ") : "—";
 }
 
 function updateWinnerRow(){
   const byId = Object.fromEntries(players.map(p=>[p.id,p]));
+  const half = halfCount();
   const opts = document.querySelectorAll("#winnerRow .winner-opt");
-  const a = selPlayers.slice(0,2).map(id=>byId[id]?.name).filter(Boolean);
-  const b = selPlayers.slice(2,4).map(id=>byId[id]?.name).filter(Boolean);
-  opts[0].textContent = a.length===2 ? a.join(" & ") : "Team A";
-  opts[1].textContent = b.length===2 ? b.join(" & ") : "Team B";
+  const a = selPlayers.slice(0,half).map(id=>byId[id]?.name).filter(Boolean);
+  const b = selPlayers.slice(half,half*2).map(id=>byId[id]?.name).filter(Boolean);
+  opts[0].textContent = a.length===half && half>0 ? a.join(" & ") : "Team A";
+  opts[1].textContent = b.length===half && half>0 ? b.join(" & ") : "Team B";
   opts.forEach(o => o.classList.toggle("sel", (o.dataset.side==="a" && selWinner==="a") || (o.dataset.side==="b" && selWinner==="b")));
 }
 
 document.getElementById("winnerRow").addEventListener("click", e => {
   const opt = e.target.closest(".winner-opt");
-  if (!opt || selPlayers.length < 4) return;
+  if (!opt || selPlayers.length < neededCount() || !neededCount()) return;
   selWinner = opt.dataset.side;
+  updateWinnerRow();
+  validateGameForm();
+});
+
+document.getElementById("modeGrid").addEventListener("click", e => {
+  const opt = e.target.closest(".game-opt");
+  if (!opt) return;
+  document.querySelectorAll("#modeGrid .game-opt").forEach(o=>o.classList.remove("sel"));
+  opt.classList.add("sel");
+  selMode = opt.dataset.mode;
+  selPlayers = []; selWinner = null;
+  document.getElementById("pickHint").textContent = selMode === "1v1"
+    ? "Tap 2 players — first tapped is Team A (pink), second is Team B (blue)."
+    : "Tap 4 players — first 2 tapped form Team A (pink), next 2 form Team B (blue).";
+  renderPlayerGrid();
+  updateTeamsPreview();
   updateWinnerRow();
   validateGameForm();
 });
@@ -512,7 +546,7 @@ document.getElementById("winnerRow").addEventListener("click", e => {
 document.getElementById("gameGrid").addEventListener("click", e => {
   const opt = e.target.closest(".game-opt");
   if (!opt) return;
-  document.querySelectorAll(".game-opt").forEach(o=>o.classList.remove("sel"));
+  document.querySelectorAll("#gameGrid .game-opt").forEach(o=>o.classList.remove("sel"));
   opt.classList.add("sel");
   selGame = opt.dataset.game;
   document.getElementById("otherGame").style.display = selGame === "__other" ? "block" : "none";
@@ -522,14 +556,16 @@ document.getElementById("otherGame").addEventListener("input", validateGameForm)
 
 function validateGameForm(){
   const gameOk = selGame && (selGame !== "__other" || document.getElementById("otherGame").value.trim());
-  document.getElementById("submitGame").disabled = !(gameOk && selPlayers.length === 4 && selWinner);
+  const need = neededCount();
+  document.getElementById("submitGame").disabled = !(gameOk && need && selPlayers.length === need && selWinner);
 }
 
 document.getElementById("openLogGame").onclick = () => {
-  selGame = null; selPlayers = []; selWinner = null;
-  document.querySelectorAll(".game-opt").forEach(o=>o.classList.remove("sel"));
+  selGame = null; selMode = null; selPlayers = []; selWinner = null;
+  document.querySelectorAll("#gameGrid .game-opt, #modeGrid .game-opt").forEach(o=>o.classList.remove("sel"));
   document.getElementById("otherGame").style.display = "none";
   document.getElementById("otherGame").value = "";
+  document.getElementById("pickHint").textContent = "Pick a format above to choose players.";
   renderPlayerGrid();
   updateTeamsPreview();
   updateWinnerRow();
@@ -540,12 +576,13 @@ document.getElementById("cancelGame").onclick = () => gameBackdrop.classList.rem
 
 document.getElementById("submitGame").onclick = async () => {
   const gameName = selGame === "__other" ? document.getElementById("otherGame").value.trim() : selGame;
+  const half = halfCount();
   const btn = document.getElementById("submitGame");
   btn.disabled = true; btn.textContent = "Logging…";
   const { error } = await sb.from("matches").insert({
     game_name: gameName,
-    team_a_p1: selPlayers[0], team_a_p2: selPlayers[1],
-    team_b_p1: selPlayers[2], team_b_p2: selPlayers[3],
+    team_a_p1: selPlayers[0], team_a_p2: half===2 ? selPlayers[1] : null,
+    team_b_p1: selPlayers[half], team_b_p2: half===2 ? selPlayers[half+1] : null,
     winner_side: selWinner
   });
   btn.textContent = "Log result 🎉";
