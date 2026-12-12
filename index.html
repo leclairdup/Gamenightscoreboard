@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
 <title>Game Night Scoreboard</title>
+<meta name="claude:search" content="A live party scoreboard for a games night. Players register individually with a name and optional photo, then pair up differently for each 2v2 game (pool, fingerboard, darts, or anything else). Logging a result gives one point to each player on the winning side. Colourful, mobile-friendly, updates live across every phone watching the link.">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
   :root{
@@ -79,6 +80,7 @@
   }
   .feed-item:last-child{border-bottom:none;}
   .feed-emoji{font-size:1.3rem; flex-shrink:0;}
+  .feed-text{line-height:1.3;}
   .feed-text b{color:var(--yellow);}
   .feed-time{color:var(--muted); font-size:0.72rem; flex-shrink:0; margin-left:auto; padding-left:8px;}
 
@@ -124,18 +126,38 @@
     text-align:center; cursor:pointer; font-size:0.9rem;
   }
   .game-opt.sel{border-color:var(--yellow); background:#ffd93d22;}
-  .team-pick{display:flex; flex-direction:column; gap:8px; margin-top:4px;}
-  .team-opt{
-    display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:14px; border:2px solid #ffffff22;
-    background:#ffffff0a; cursor:pointer;
+
+  .pick-hint{font-size:0.78rem; color:var(--muted); margin:10px 0 4px;}
+  .player-grid{display:flex; flex-wrap:wrap; gap:8px; margin-top:4px;}
+  .player-chip{
+    display:flex; align-items:center; gap:7px; padding:7px 12px 7px 7px; border-radius:999px; border:2px solid #ffffff22;
+    background:#ffffff0a; cursor:pointer; font-weight:700; font-size:0.85rem;
   }
-  .team-opt.sel{border-color:var(--pink); background:#ff3cac22;}
-  .team-opt .avatar{width:34px; height:34px; font-size:0.85rem;}
-  .team-opt span{font-weight:700;}
+  .player-chip .avatar{width:26px; height:26px; font-size:0.65rem; border-width:1px;}
+  .player-chip.pick-a{border-color:var(--pink); background:#ff3cac22;}
+  .player-chip.pick-b{border-color:var(--blue); background:#2b86c522;}
+  .player-chip.disabled{opacity:.3; pointer-events:none;}
+  .chip-badge{
+    font-size:0.65rem; font-weight:900; width:16px; height:16px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; flex-shrink:0;
+  }
+  .pick-a .chip-badge{background:var(--pink); color:#fff;}
+  .pick-b .chip-badge{background:var(--blue); color:#fff;}
+
+  .teams-preview{display:flex; gap:10px; margin-top:12px;}
+  .team-slot{
+    flex:1; border-radius:14px; padding:10px; min-height:58px; border:2px dashed #ffffff22;
+    font-size:0.78rem; color:var(--muted);
+  }
+  .team-slot.a{border-color:#ff3cac55;}
+  .team-slot.b{border-color:#2b86c555;}
+  .team-slot .label{font-weight:800; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:4px; display:block;}
+  .team-slot .names{color:#fff; font-weight:700; font-size:0.88rem;}
+
   .winner-row{display:flex; gap:10px; margin-top:4px;}
   .winner-opt{
     flex:1; padding:14px 8px; border-radius:14px; border:2px solid #ffffff22; background:#ffffff0a; color:#fff;
-    font-weight:800; text-align:center; cursor:pointer;
+    font-weight:800; text-align:center; cursor:pointer; font-size:0.85rem;
   }
   .winner-opt.sel{border-color:var(--green); background:#26de8122;}
   .modal-actions{display:flex; gap:10px; margin-top:20px;}
@@ -165,7 +187,7 @@
 
   <div class="card">
     <div class="section-title">🥇 Leaderboard</div>
-    <div id="leaderboard"><div class="empty">Loading teams…</div></div>
+    <div id="leaderboard"><div class="empty">Loading players…</div></div>
   </div>
 
   <div class="card">
@@ -175,26 +197,26 @@
 </div>
 
 <div class="fab-row">
-  <button class="fab secondary" id="openAddTeam">👥 Add Team</button>
+  <button class="fab secondary" id="openAddPlayer">🙋 Add Player</button>
   <button class="fab primary" id="openLogGame">🎮 Log Game</button>
 </div>
 
-<!-- Add Team Modal -->
-<div class="modal-backdrop" id="teamBackdrop">
+<!-- Add Player Modal -->
+<div class="modal-backdrop" id="playerBackdrop">
   <div class="modal">
-    <h2>👥 Register a team</h2>
-    <label>Team name</label>
-    <input type="text" id="teamName" placeholder="e.g. The Dart Lords" maxlength="40">
-    <label>Team photo (optional)</label>
+    <h2>🙋 Register a player</h2>
+    <label>Your name</label>
+    <input type="text" id="playerName" placeholder="e.g. Thabo" maxlength="30">
+    <label>Photo (optional)</label>
     <div class="photo-row">
       <div class="photo-preview" id="photoPreview">📷</div>
       <button class="photo-btn" id="photoBtn">Take / choose photo</button>
-      <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none">
+      <input type="file" id="photoInput" accept="image/*" capture="user" style="display:none">
     </div>
     <div class="hint">Photo is resized small so it loads fast for everyone.</div>
     <div class="modal-actions">
-      <button class="btn-cancel" id="cancelTeam">Cancel</button>
-      <button class="btn-submit" id="submitTeam" disabled>Add team</button>
+      <button class="btn-cancel" id="cancelPlayer">Cancel</button>
+      <button class="btn-submit" id="submitPlayer" disabled>Join</button>
     </div>
   </div>
 </div>
@@ -212,10 +234,19 @@
     </div>
     <input type="text" id="otherGame" placeholder="Name the game" style="display:none; margin-top:8px;" maxlength="30">
 
-    <label>Team A</label>
-    <div class="team-pick" id="teamAPick"></div>
-    <label>Team B</label>
-    <div class="team-pick" id="teamBPick"></div>
+    <div class="pick-hint">Tap 4 players — first 2 tapped form Team A (pink), next 2 form Team B (blue).</div>
+    <div class="player-grid" id="playerGrid"></div>
+
+    <div class="teams-preview">
+      <div class="team-slot a">
+        <span class="label">Team A</span>
+        <div class="names" id="teamANames">—</div>
+      </div>
+      <div class="team-slot b">
+        <span class="label">Team B</span>
+        <div class="names" id="teamBNames">—</div>
+      </div>
+    </div>
 
     <label>Who won?</label>
     <div class="winner-row" id="winnerRow">
@@ -245,49 +276,48 @@ function gameEmoji(name){ return GAME_EMOJI[name] || "✨"; }
 function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
-
-let teams = [];
-let matches = [];
-
 function initials(name){
   return (name || "?").trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();
 }
+function avatarHtml(p, cls){
+  return p && p.photo
+    ? `<img class="avatar ${cls||''}" src="${p.photo}">`
+    : `<div class="avatar ${cls||''}">${escapeHtml(initials(p && p.name))}</div>`;
+}
+
+let players = [];
+let matches = [];
 
 function computeScores(){
   const score = {}, wins = {}, played = {};
-  teams.forEach(t => { score[t.id]=0; wins[t.id]=0; played[t.id]=0; });
+  players.forEach(p => { score[p.id]=0; wins[p.id]=0; played[p.id]=0; });
   matches.forEach(m => {
-    if (played[m.team_a_id] !== undefined) played[m.team_a_id]++;
-    if (played[m.team_b_id] !== undefined) played[m.team_b_id]++;
-    if (score[m.winner_team_id] !== undefined){
-      score[m.winner_team_id] += 2; // 2 players, 1 point each
-      wins[m.winner_team_id]++;
-    }
+    const all = [m.team_a_p1, m.team_a_p2, m.team_b_p1, m.team_b_p2];
+    all.forEach(id => { if (played[id] !== undefined) played[id]++; });
+    const winners = m.winner_side === "a" ? [m.team_a_p1, m.team_a_p2] : [m.team_b_p1, m.team_b_p2];
+    winners.forEach(id => { if (score[id] !== undefined){ score[id] += 1; wins[id]++; } });
   });
   return { score, wins, played };
 }
 
 function renderLeaderboard(){
   const el = document.getElementById("leaderboard");
-  if (!teams.length){ el.innerHTML = '<div class="empty">No teams yet — add the first one! 🙌</div>'; return; }
+  if (!players.length){ el.innerHTML = '<div class="empty">No players yet — be the first to join! 🙌</div>'; return; }
   const { score, wins, played } = computeScores();
-  const sorted = [...teams].sort((a,b) => (score[b.id]-score[a.id]) || (wins[b.id]-wins[a.id]) || a.name.localeCompare(b.name));
-  el.innerHTML = sorted.map((t, i) => {
+  const sorted = [...players].sort((a,b) => (score[b.id]-score[a.id]) || (wins[b.id]-wins[a.id]) || a.name.localeCompare(b.name));
+  el.innerHTML = sorted.map((p, i) => {
     const rank = i+1;
     const rankClass = rank<=3 ? `rank-${rank}` : "";
     const medal = rank===1?"🥇":rank===2?"🥈":rank===3?"🥉":rank;
-    const avatar = t.photo
-      ? `<img class="avatar" src="${t.photo}">`
-      : `<div class="avatar">${escapeHtml(initials(t.name))}</div>`;
     return `
       <div class="leader-row ${rankClass}">
         <div class="rank">${medal}</div>
-        ${avatar}
+        ${avatarHtml(p)}
         <div class="leader-info">
-          <div class="leader-name">${escapeHtml(t.name)}</div>
-          <div class="leader-sub">${wins[t.id]||0} win${wins[t.id]===1?"":"s"} · ${played[t.id]||0} played</div>
+          <div class="leader-name">${escapeHtml(p.name)}</div>
+          <div class="leader-sub">${wins[p.id]||0} win${wins[p.id]===1?"":"s"} · ${played[p.id]||0} played</div>
         </div>
-        <div class="leader-score">${score[t.id]||0}<span>pts</span></div>
+        <div class="leader-score">${score[p.id]||0}<span>pts</span></div>
       </div>`;
   }).join("");
 }
@@ -303,32 +333,33 @@ function timeAgo(iso){
 function renderFeed(){
   const el = document.getElementById("feed");
   if (!matches.length){ el.innerHTML = '<div class="empty">No games logged yet</div>'; return; }
-  const byId = Object.fromEntries(teams.map(t=>[t.id,t]));
+  const byId = Object.fromEntries(players.map(p=>[p.id,p]));
   const sorted = [...matches].sort((a,b)=> new Date(b.created_at)-new Date(a.created_at)).slice(0,25);
   el.innerHTML = sorted.map(m => {
-    const a = byId[m.team_a_id], b = byId[m.team_b_id], w = byId[m.winner_team_id];
-    if (!a || !b || !w) return "";
+    const a1=byId[m.team_a_p1], a2=byId[m.team_a_p2], b1=byId[m.team_b_p1], b2=byId[m.team_b_p2];
+    if (!a1||!a2||!b1||!b2) return "";
+    const winNames = m.winner_side === "a" ? `${a1.name} & ${a2.name}` : `${b1.name} & ${b2.name}`;
     return `
       <div class="feed-item">
         <div class="feed-emoji">${gameEmoji(m.game_name)}</div>
-        <div class="feed-text">${escapeHtml(a.name)} vs ${escapeHtml(b.name)} — <b>${escapeHtml(w.name)}</b> won</div>
+        <div class="feed-text">${escapeHtml(a1.name)} &amp; ${escapeHtml(a2.name)} vs ${escapeHtml(b1.name)} &amp; ${escapeHtml(b2.name)} — <b>${escapeHtml(winNames)}</b> won</div>
         <div class="feed-time">${timeAgo(m.created_at)}</div>
       </div>`;
   }).join("");
 }
 
-function renderAll(){ renderLeaderboard(); renderFeed(); }
+function renderAll(){ renderLeaderboard(); renderFeed(); if (document.getElementById("gameBackdrop").classList.contains("open")) renderPlayerGrid(); }
 
 async function loadAll(){
-  const [{data: t, error: e1}, {data: m, error: e2}] = await Promise.all([
-    sb.from("teams").select("*").order("created_at", {ascending:true}),
+  const [{data: p, error: e1}, {data: m, error: e2}] = await Promise.all([
+    sb.from("players").select("*").order("created_at", {ascending:true}),
     sb.from("matches").select("*").order("created_at", {ascending:true})
   ]);
-  if (!e1) teams = t || [];
+  if (!e1) players = p || [];
   if (!e2) matches = m || [];
-  document.getElementById("subtitle").textContent = teams.length
-    ? `${teams.length} team${teams.length===1?"":"s"} competing tonight`
-    : "Register your team to get started";
+  document.getElementById("subtitle").textContent = players.length
+    ? `${players.length} player${players.length===1?"":"s"} in the game`
+    : "Register to get started";
   renderAll();
 }
 
@@ -342,19 +373,19 @@ function showToast(msg){
 
 // ---------- Realtime ----------
 sb.channel("scoreboard-changes")
-  .on("postgres_changes", {event:"*", schema:"public", table:"teams"}, payload => {
-    if (payload.eventType === "INSERT") teams.push(payload.new);
-    else if (payload.eventType === "UPDATE") teams = teams.map(t => t.id===payload.new.id ? payload.new : t);
-    else if (payload.eventType === "DELETE") teams = teams.filter(t => t.id !== payload.old.id);
+  .on("postgres_changes", {event:"*", schema:"public", table:"players"}, payload => {
+    if (payload.eventType === "INSERT") players.push(payload.new);
+    else if (payload.eventType === "UPDATE") players = players.map(p => p.id===payload.new.id ? payload.new : p);
+    else if (payload.eventType === "DELETE") players = players.filter(p => p.id !== payload.old.id);
     renderAll();
   })
   .on("postgres_changes", {event:"*", schema:"public", table:"matches"}, payload => {
     if (payload.eventType === "INSERT"){
       matches.push(payload.new);
       renderAll();
-      const byId = Object.fromEntries(teams.map(t=>[t.id,t]));
-      const w = byId[payload.new.winner_team_id];
-      if (w) showToast(`🎉 ${w.name} wins at ${payload.new.game_name}!`);
+      const byId = Object.fromEntries(players.map(p=>[p.id,p]));
+      const w = payload.new.winner_side === "a" ? [byId[payload.new.team_a_p1], byId[payload.new.team_a_p2]] : [byId[payload.new.team_b_p1], byId[payload.new.team_b_p2]];
+      if (w[0] && w[1]) showToast(`🎉 ${w[0].name} & ${w[1].name} win at ${payload.new.game_name}!`);
     } else if (payload.eventType === "DELETE"){
       matches = matches.filter(m => m.id !== payload.old.id);
       renderAll();
@@ -366,21 +397,21 @@ loadAll();
 // Safety net: some mobile browsers suspend websockets in background; refresh periodically.
 setInterval(loadAll, 15000);
 
-// ---------- Add Team modal ----------
-const teamBackdrop = document.getElementById("teamBackdrop");
+// ---------- Add Player modal ----------
+const playerBackdrop = document.getElementById("playerBackdrop");
 let pendingPhoto = null;
 
-document.getElementById("openAddTeam").onclick = () => {
-  document.getElementById("teamName").value = "";
+document.getElementById("openAddPlayer").onclick = () => {
+  document.getElementById("playerName").value = "";
   document.getElementById("photoPreview").innerHTML = "📷";
   pendingPhoto = null;
-  document.getElementById("submitTeam").disabled = true;
-  teamBackdrop.classList.add("open");
+  document.getElementById("submitPlayer").disabled = true;
+  playerBackdrop.classList.add("open");
 };
-document.getElementById("cancelTeam").onclick = () => teamBackdrop.classList.remove("open");
+document.getElementById("cancelPlayer").onclick = () => playerBackdrop.classList.remove("open");
 
-document.getElementById("teamName").addEventListener("input", e => {
-  document.getElementById("submitTeam").disabled = !e.target.value.trim();
+document.getElementById("playerName").addEventListener("input", e => {
+  document.getElementById("submitPlayer").disabled = !e.target.value.trim();
 });
 
 document.getElementById("photoBtn").onclick = () => document.getElementById("photoInput").click();
@@ -406,59 +437,73 @@ document.getElementById("photoInput").addEventListener("change", e => {
   reader.readAsDataURL(file);
 });
 
-document.getElementById("submitTeam").onclick = async () => {
-  const name = document.getElementById("teamName").value.trim();
+document.getElementById("submitPlayer").onclick = async () => {
+  const name = document.getElementById("playerName").value.trim();
   if (!name) return;
-  const btn = document.getElementById("submitTeam");
-  btn.disabled = true; btn.textContent = "Adding…";
-  const { error } = await sb.from("teams").insert({ name, photo: pendingPhoto });
-  btn.textContent = "Add team";
-  if (error){ showToast("Couldn't add team — try again"); btn.disabled = false; return; }
-  teamBackdrop.classList.remove("open");
+  const btn = document.getElementById("submitPlayer");
+  btn.disabled = true; btn.textContent = "Joining…";
+  const { error } = await sb.from("players").insert({ name, photo: pendingPhoto });
+  btn.textContent = "Join";
+  if (error){ showToast("Couldn't add player — try again"); btn.disabled = false; return; }
+  playerBackdrop.classList.remove("open");
   showToast(`${name} is in! 🙌`);
 };
 
 // ---------- Log Game modal ----------
 const gameBackdrop = document.getElementById("gameBackdrop");
-let selGame = null, selA = null, selB = null, selWinner = null;
+let selGame = null, selPlayers = [], selWinner = null;
 
-function renderTeamPicks(){
-  const aEl = document.getElementById("teamAPick");
-  const bEl = document.getElementById("teamBPick");
-  function row(t, side){
-    const sel = (side==="a" ? selA : selB) === t.id;
-    const other = side==="a" ? selB : selA;
-    const disabled = other === t.id;
-    return `<div class="team-opt ${sel?"sel":""}" data-side="${side}" data-id="${t.id}" style="${disabled?"opacity:.35;pointer-events:none;":""}">
-      ${t.photo ? `<img class="avatar" src="${t.photo}">` : `<div class="avatar">${escapeHtml(initials(t.name))}</div>`}
-      <span>${escapeHtml(t.name)}</span>
-    </div>`;
-  }
-  aEl.innerHTML = teams.map(t=>row(t,"a")).join("") || '<div class="hint">Add teams first</div>';
-  bEl.innerHTML = teams.map(t=>row(t,"b")).join("") || "";
-  [...aEl.children, ...bEl.children].forEach(el => {
-    el.onclick = () => {
-      const side = el.dataset.side, id = el.dataset.id;
-      if (side==="a") selA = id; else selB = id;
+function renderPlayerGrid(){
+  const el = document.getElementById("playerGrid");
+  if (!players.length){ el.innerHTML = '<div class="hint">Add players first</div>'; return; }
+  el.innerHTML = players.map(p => {
+    const idx = selPlayers.indexOf(p.id);
+    let cls = "player-chip";
+    let badge = "";
+    if (idx === 0 || idx === 1){ cls += " pick-a"; badge = `<span class="chip-badge">${idx+1}</span>`; }
+    else if (idx === 2 || idx === 3){ cls += " pick-b"; badge = `<span class="chip-badge">${idx+1}</span>`; }
+    else if (selPlayers.length >= 4){ cls += " disabled"; }
+    return `<div class="${cls}" data-id="${p.id}">${avatarHtml(p)}<span>${escapeHtml(p.name)}</span>${badge}</div>`;
+  }).join("");
+  [...el.children].forEach(chip => {
+    chip.onclick = () => {
+      const id = chip.dataset.id;
+      const idx = selPlayers.indexOf(id);
+      if (idx > -1){
+        selPlayers.splice(idx,1);
+      } else if (selPlayers.length < 4){
+        selPlayers.push(id);
+      }
       selWinner = null;
-      renderTeamPicks();
+      renderPlayerGrid();
+      updateTeamsPreview();
       updateWinnerRow();
       validateGameForm();
     };
   });
 }
 
+function updateTeamsPreview(){
+  const byId = Object.fromEntries(players.map(p=>[p.id,p]));
+  const a = selPlayers.slice(0,2).map(id=>byId[id]?.name).filter(Boolean);
+  const b = selPlayers.slice(2,4).map(id=>byId[id]?.name).filter(Boolean);
+  document.getElementById("teamANames").textContent = a.length ? a.join(" & ") : "—";
+  document.getElementById("teamBNames").textContent = b.length ? b.join(" & ") : "—";
+}
+
 function updateWinnerRow(){
-  const byId = Object.fromEntries(teams.map(t=>[t.id,t]));
+  const byId = Object.fromEntries(players.map(p=>[p.id,p]));
   const opts = document.querySelectorAll("#winnerRow .winner-opt");
-  opts[0].textContent = selA ? byId[selA]?.name : "Team A";
-  opts[1].textContent = selB ? byId[selB]?.name : "Team B";
+  const a = selPlayers.slice(0,2).map(id=>byId[id]?.name).filter(Boolean);
+  const b = selPlayers.slice(2,4).map(id=>byId[id]?.name).filter(Boolean);
+  opts[0].textContent = a.length===2 ? a.join(" & ") : "Team A";
+  opts[1].textContent = b.length===2 ? b.join(" & ") : "Team B";
   opts.forEach(o => o.classList.toggle("sel", (o.dataset.side==="a" && selWinner==="a") || (o.dataset.side==="b" && selWinner==="b")));
 }
 
 document.getElementById("winnerRow").addEventListener("click", e => {
   const opt = e.target.closest(".winner-opt");
-  if (!opt) return;
+  if (!opt || selPlayers.length < 4) return;
   selWinner = opt.dataset.side;
   updateWinnerRow();
   validateGameForm();
@@ -477,15 +522,16 @@ document.getElementById("otherGame").addEventListener("input", validateGameForm)
 
 function validateGameForm(){
   const gameOk = selGame && (selGame !== "__other" || document.getElementById("otherGame").value.trim());
-  document.getElementById("submitGame").disabled = !(gameOk && selA && selB && selA!==selB && selWinner);
+  document.getElementById("submitGame").disabled = !(gameOk && selPlayers.length === 4 && selWinner);
 }
 
 document.getElementById("openLogGame").onclick = () => {
-  selGame = null; selA = null; selB = null; selWinner = null;
+  selGame = null; selPlayers = []; selWinner = null;
   document.querySelectorAll(".game-opt").forEach(o=>o.classList.remove("sel"));
   document.getElementById("otherGame").style.display = "none";
   document.getElementById("otherGame").value = "";
-  renderTeamPicks();
+  renderPlayerGrid();
+  updateTeamsPreview();
   updateWinnerRow();
   document.getElementById("submitGame").disabled = true;
   gameBackdrop.classList.add("open");
@@ -494,18 +540,20 @@ document.getElementById("cancelGame").onclick = () => gameBackdrop.classList.rem
 
 document.getElementById("submitGame").onclick = async () => {
   const gameName = selGame === "__other" ? document.getElementById("otherGame").value.trim() : selGame;
-  const winnerId = selWinner === "a" ? selA : selB;
   const btn = document.getElementById("submitGame");
   btn.disabled = true; btn.textContent = "Logging…";
   const { error } = await sb.from("matches").insert({
-    game_name: gameName, team_a_id: selA, team_b_id: selB, winner_team_id: winnerId
+    game_name: gameName,
+    team_a_p1: selPlayers[0], team_a_p2: selPlayers[1],
+    team_b_p1: selPlayers[2], team_b_p2: selPlayers[3],
+    winner_side: selWinner
   });
   btn.textContent = "Log result 🎉";
   if (error){ showToast("Couldn't log result — try again"); btn.disabled = false; return; }
   gameBackdrop.classList.remove("open");
 };
 
-[teamBackdrop, gameBackdrop].forEach(bd => {
+[playerBackdrop, gameBackdrop].forEach(bd => {
   bd.addEventListener("click", e => { if (e.target === bd) bd.classList.remove("open"); });
 });
 </script>
