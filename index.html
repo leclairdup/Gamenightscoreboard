@@ -71,6 +71,9 @@
   .leader-sub{font-size:0.75rem; color:var(--muted);}
   .leader-score{font-weight:900; font-size:1.3rem; color:var(--yellow); flex-shrink:0; text-align:right;}
   .leader-score span{font-size:0.65rem; display:block; color:var(--muted); font-weight:600;}
+  .leader-row{cursor:pointer;}
+  .leader-row:active{background-color:#ffffff14;}
+  .edit-hint{font-size:0.68rem; color:var(--muted); text-align:center; margin:-4px 0 10px;}
 
   .empty{text-align:center; color:var(--muted); padding:24px 10px; font-size:0.9rem;}
 
@@ -188,6 +191,7 @@
   <div class="card">
     <div class="section-title">🥇 Leaderboard</div>
     <div id="leaderboard"><div class="empty">Loading players…</div></div>
+    <div class="edit-hint" id="editHint" style="display:none;">Tap a player to edit their profile or remove them</div>
   </div>
 
   <div class="card">
@@ -201,11 +205,11 @@
   <button class="fab primary" id="openLogGame">🎮 Log Game</button>
 </div>
 
-<!-- Add Player Modal -->
+<!-- Add / Edit Player Modal -->
 <div class="modal-backdrop" id="playerBackdrop">
   <div class="modal">
-    <h2>🙋 Register a player</h2>
-    <label>Your name</label>
+    <h2 id="playerModalTitle">🙋 Register a player</h2>
+    <label>Name</label>
     <input type="text" id="playerName" placeholder="e.g. Thabo" maxlength="30">
     <label>Photo (optional)</label>
     <div class="photo-row">
@@ -214,6 +218,7 @@
       <input type="file" id="photoInput" accept="image/*" capture="user" style="display:none">
     </div>
     <div class="hint">Photo is resized small so it loads fast for everyone.</div>
+    <button class="btn-cancel" id="deletePlayer" style="display:none; width:100%; margin-top:16px; color:#ff6b6b; font-weight:800;">🗑 Remove this player</button>
     <div class="modal-actions">
       <button class="btn-cancel" id="cancelPlayer">Cancel</button>
       <button class="btn-submit" id="submitPlayer" disabled>Join</button>
@@ -316,7 +321,7 @@ function renderLeaderboard(){
     const rankClass = rank<=3 ? `rank-${rank}` : "";
     const medal = rank===1?"🥇":rank===2?"🥈":rank===3?"🥉":rank;
     return `
-      <div class="leader-row ${rankClass}">
+      <div class="leader-row ${rankClass}" data-id="${p.id}">
         <div class="rank">${medal}</div>
         ${avatarHtml(p)}
         <div class="leader-info">
@@ -326,6 +331,12 @@ function renderLeaderboard(){
         <div class="leader-score">${score[p.id]||0}<span>pts</span></div>
       </div>`;
   }).join("");
+  [...el.children].forEach(row => {
+    row.onclick = () => {
+      const p = players.find(x => x.id === row.dataset.id);
+      if (p) openPlayerModal(p);
+    };
+  });
 }
 
 function timeAgo(iso){
@@ -408,18 +419,42 @@ loadAll();
 // Safety net: some mobile browsers suspend websockets in background; refresh periodically.
 setInterval(loadAll, 15000);
 
-// ---------- Add Player modal ----------
+// ---------- Add / Edit Player modal ----------
 const playerBackdrop = document.getElementById("playerBackdrop");
 let pendingPhoto = null;
+let editingPlayerId = null;
 
-document.getElementById("openAddPlayer").onclick = () => {
-  document.getElementById("playerName").value = "";
-  document.getElementById("photoPreview").innerHTML = "📷";
-  pendingPhoto = null;
-  document.getElementById("submitPlayer").disabled = true;
+function openPlayerModal(player){
+  editingPlayerId = player ? player.id : null;
+  document.getElementById("playerModalTitle").textContent = player ? "✏️ Edit player" : "🙋 Register a player";
+  document.getElementById("playerName").value = player ? player.name : "";
+  pendingPhoto = player ? (player.photo || null) : null;
+  document.getElementById("photoPreview").innerHTML = pendingPhoto
+    ? `<img src="${pendingPhoto}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">`
+    : "📷";
+  document.getElementById("submitPlayer").textContent = player ? "Save changes" : "Join";
+  document.getElementById("submitPlayer").disabled = !(player && player.name);
+  document.getElementById("deletePlayer").style.display = player ? "block" : "none";
   playerBackdrop.classList.add("open");
-};
+}
+
+document.getElementById("openAddPlayer").onclick = () => openPlayerModal(null);
+document.getElementById("editHint").style.display = "block";
 document.getElementById("cancelPlayer").onclick = () => playerBackdrop.classList.remove("open");
+
+document.getElementById("deletePlayer").onclick = async () => {
+  if (!editingPlayerId) return;
+  const p = players.find(x => x.id === editingPlayerId);
+  const ok = confirm(`Remove ${p ? p.name : "this player"}? This also deletes any games they played.`);
+  if (!ok) return;
+  const btn = document.getElementById("deletePlayer");
+  btn.disabled = true; btn.textContent = "Removing…";
+  const { error } = await sb.from("players").delete().eq("id", editingPlayerId);
+  btn.disabled = false; btn.textContent = "🗑 Remove this player";
+  if (error){ showToast("Couldn't remove player — try again"); return; }
+  playerBackdrop.classList.remove("open");
+  showToast(`${p ? p.name : "Player"} removed`);
+};
 
 document.getElementById("playerName").addEventListener("input", e => {
   document.getElementById("submitPlayer").disabled = !e.target.value.trim();
@@ -452,12 +487,22 @@ document.getElementById("submitPlayer").onclick = async () => {
   const name = document.getElementById("playerName").value.trim();
   if (!name) return;
   const btn = document.getElementById("submitPlayer");
-  btn.disabled = true; btn.textContent = "Joining…";
-  const { error } = await sb.from("players").insert({ name, photo: pendingPhoto });
-  btn.textContent = "Join";
-  if (error){ showToast("Couldn't add player — try again"); btn.disabled = false; return; }
-  playerBackdrop.classList.remove("open");
-  showToast(`${name} is in! 🙌`);
+  btn.disabled = true;
+  if (editingPlayerId){
+    btn.textContent = "Saving…";
+    const { error } = await sb.from("players").update({ name, photo: pendingPhoto }).eq("id", editingPlayerId);
+    btn.textContent = "Save changes";
+    if (error){ showToast("Couldn't save changes — try again"); btn.disabled = false; return; }
+    playerBackdrop.classList.remove("open");
+    showToast(`${name} updated`);
+  } else {
+    btn.textContent = "Joining…";
+    const { error } = await sb.from("players").insert({ name, photo: pendingPhoto });
+    btn.textContent = "Join";
+    if (error){ showToast("Couldn't add player — try again"); btn.disabled = false; return; }
+    playerBackdrop.classList.remove("open");
+    showToast(`${name} is in! 🙌`);
+  }
 };
 
 // ---------- Log Game modal ----------
